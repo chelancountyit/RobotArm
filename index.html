@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>7-Axis Mobile Tubular Cobot Studio — Hybrid Creality 4.2.7 + SKR Mini E3 V3 Sensorless</title>
+  <link rel="stylesheet" href="./css/styles.css?v=webgl_v5" />
+</head>
+<body>
+  <!-- Top Dual-Board Connection & Safety Header -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge" id="brandBadge">7-AXIS HYBRID CREALITY + SKR SENSORLESS</span>
+      <div>
+        <h1>7-Axis Mobile Tubular Cobot Studio</h1>
+        <div class="brand-sub">B1 Creality (J1,J2,J7 Switches) + B2 SKR Mini E3 V3 (J3–J6 TMC2209 Sensorless) &bull; 3D Collision Guard &bull; Plotter &amp; AI Camera</div>
+      </div>
+    </div>
+
+    <div class="conn-bar">
+      <select id="boardSelect" title="Select your Controller Architecture">
+        <option value="hybrid_creality_skr_v3" selected>Option B: Creality 4.2.7 (J1,J2,J7) + SKR Mini E3 V3 (J3–J6 Sensorless)</option>
+        <option value="dual_creality_427">2&times; Creality V4.2.7 (6–8 Axis Cobot)</option>
+        <option value="creality_427">Creality V4.2.7 Silent (Single 4-Axis)</option>
+        <option value="creality_422">Creality V4.2.2 Board</option>
+        <option value="skr_mini_e3_v3">BTT SKR Mini E3 V3.0</option>
+        <option value="skr_mini_e3_v2">BTT SKR Mini E3 V1.2/V2.0</option>
+        <option value="generic_marlin">Generic Marlin / Klipper Multi-MCU</option>
+      </select>
+
+      <select id="baudSelect" title="USB Serial Baud Rate">
+        <option value="115200" selected>115200 baud</option>
+        <option value="250000">250000 baud</option>
+        <option value="57600">57600 baud</option>
+        <option value="500000">500000 baud</option>
+      </select>
+
+      <div class="status-pill" id="serialStatusPill" title="Board #1 (Tier 1 Bottom @ Z=10mm: J1 Waist, J2 Shoulder, J3 Elbow, J4 Roll)">
+        <span class="led" id="serialLed"></span>
+        <span id="serialStatusText">B1: Sim Mode</span>
+      </div>
+      <button class="btn btn-primary btn-sm" id="btnConnect">Connect Board #1 (J1–J4)</button>
+
+      <div class="status-pill b2-pill" id="serial2StatusPill" title="Board #2 (Tier 2 Tray @ Z=58mm: J5 Wrist Pitch, J6 Tool Roll, Servo Claw)">
+        <span class="led" id="serial2Led"></span>
+        <span id="serial2StatusText">B2: Sim Mode</span>
+      </div>
+      <button class="btn btn-primary btn-sm" id="btnConnect2" style="background:#7c3aed; border-color:#8b5cf6;">Connect Board #2 (J5–J6)</button>
+
+      <button class="btn btn-sm" id="btnInitRobot" title="Send M302 S0 (unlock cold E-axis), G90, and M92 calibration to connected boards">Init 6-Axis (M302+M92)</button>
+      <button class="btn btn-sm" id="btnZeroHere" title="Set current physical 6-axis pose as 0 (G92)">Zero (G92)</button>
+      <button class="btn btn-sm" id="btnHome" title="Auto-Home 7 Axes: B1 Base Switches (J1,J2,J7) + B2 TMC2209 Sensorless Stoppers (J3–J6)">Home 7-Axis</button>
+      <button class="btn btn-sm" id="btnSensorlessHomeUpper" style="border-color:#a855f7; color:#e9d5ff;" title="Gentle TMC2209 Sensorless Homing on Board #2 SKR Mini E3 V3 against printed J3–J6 CAD hard-stoppers (-155°, -165°, -157°, -166° -> 0°)">Sensorless J3–J6</button>
+      <button class="btn btn-sm" id="btnMotorsOff" title="Disable stepper holding torque (M18)">Motors Off</button>
+      <button class="btn btn-danger" id="btnEstop" title="Flush queues &amp; send M410 Quickstop to BOTH boards">E-STOP</button>
+    </div>
+  </header>
+
+  <!-- Live Multi-Stage Connection Status Banner -->
+  <section class="conn-progress-banner" id="connProgressBanner">
+    <div class="conn-steps">
+      <span class="conn-step" id="cstep1">1. Pick Port</span>
+      <span class="conn-step" id="cstep2">2. Open USB</span>
+      <span class="conn-step" id="cstep3">3. Firmware Handshake</span>
+      <span class="conn-step" id="cstep4">4. Online</span>
+    </div>
+    <div class="conn-banner-msg" id="connBannerMsg">Waiting for connection...</div>
+    <div class="btn-row" id="connBannerActions">
+      <button class="btn btn-primary btn-sm" id="btnAutoScanBaud" style="display:none;">Auto-Scan Bauds</button>
+      <button class="btn btn-sm" id="btnSwitchBaud" style="display:none;">Try 250000 Baud</button>
+      <button class="btn btn-sm" id="btnPingM115" style="display:none;">Ping M115</button>
+      <button class="btn btn-sm" id="btnJumpConsole">Open Console</button>
+      <button class="btn btn-sm" id="btnHideBanner" title="Dismiss banner">&times;</button>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Left Column: 6-Axis Dual Visualizer + 6-DOF Telemetry + Dual Joysticks -->
+    <section class="left-col">
+      <div class="panel">
+        <div class="canvas-header">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="hint" style="font-weight:700;">MODE:</span>
+              <div class="mode-switch">
+                <button id="btnModeArticulated" class="active">6-Axis Cobot</button>
+                <button id="btnModeScara">4-Axis SCARA</button>
+              </div>
+            </div>
+
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="hint" style="font-weight:700;">SURFACE:</span>
+              <div class="mode-switch">
+                <button id="btnSurfDesk" class="active" title="Draw on flat ground/desk (X/Y plane, Z lift, Pitch -90°)">Ground (Z=0)</button>
+                <button id="btnSurfWall" title="Draw on vertical wall (Y plane, X &amp; Z lane, Pitch 0°)">Wall (Y-Plane)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-sm" id="btnViewStyle" style="border-color:#38bdf8; color:#7dd3fc;" title="Cycle Blender 3D CAD / X-Ray Hybrid / 2D Skeleton">View: Blender 3D</button>
+            <button class="btn btn-sm" id="btnParkPose">Park Pose</button>
+            <button class="btn btn-sm" id="btnPenToggle">Pen Down (Z=0)</button>
+            <button class="btn btn-sm" id="btnClearInk">Clear Ink</button>
+          </div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="armCanvas"></canvas>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="tele-box">
+            <div class="tele-title">
+              <span>6-DOF TCP Pose (Desk mm &amp; Orientation)</span>
+              <span id="ikValidBadge" style="color:var(--green);">6-AXIS IK OK</span>
+            </div>
+            <div class="tele-values grid-6">
+              <div class="tele-chip"><span>X (mm)</span><strong id="readoutCartX">0.0</strong></div>
+              <div class="tele-chip"><span>Y (mm)</span><strong id="readoutCartY">285.0</strong></div>
+              <div class="tele-chip"><span>Z (mm)</span><strong id="readoutCartZ">35.0</strong></div>
+              <div class="tele-chip"><span>Pitch (&deg;)</span><strong id="readoutCartPitch">-90.0</strong></div>
+              <div class="tele-chip"><span>Roll J4 (&deg;)</span><strong id="readoutCartRoll">0.0</strong></div>
+              <div class="tele-chip"><span>Tool J6 (&deg;)</span><strong id="readoutCartW">180.0</strong></div>
+            </div>
+          </div>
+
+          <div class="tele-box">
+            <div class="tele-title" style="align-items:center; gap:6px;">
+              <span id="steppersBoxTitle">6-Axis Steppers (Board #1 + Board #2)</span>
+              <span style="display:inline-flex; gap:4px;">
+                <button class="btn btn-sm" id="btnCheckM122" style="padding:2px 7px; font-size:10.5px; display:none;">Check M122</button>
+                <button class="btn btn-primary btn-sm" id="btnDetectMotors" style="padding:2px 7px; font-size:10.5px;">Spin-Test 6 Axes</button>
+              </span>
+            </div>
+            <div class="tele-values grid-6">
+              <div class="tele-chip joint">
+                <span id="lblJointX">J1 Waist (B1:X)</span>
+                <strong id="readoutJointX">0.0</strong>
+                <div class="motor-state-tag" id="motorTagX"><i class="motor-dot"></i><b id="motorTxtX">30:1 MGL10</b></div>
+              </div>
+              <div class="tele-chip joint">
+                <span id="lblJointY">J2 Shldr (B1:Y)</span>
+                <strong id="readoutJointY">0.0</strong>
+                <div class="motor-state-tag" id="motorTagY"><i class="motor-dot"></i><b id="motorTxtY">60:1 MGL20</b></div>
+              </div>
+              <div class="tele-chip joint" id="chipJointZ">
+                <span id="lblJointZ">J3 Elbow (B2:XM)</span>
+                <strong id="readoutJointZ">0.0</strong>
+                <div class="motor-state-tag" id="motorTagZ"><i class="motor-dot"></i><b id="motorTxtZ">3:1 Stop±155°</b></div>
+              </div>
+              <div class="tele-chip joint" id="chipJointE">
+                <span id="lblJointE">J4 Roll (B2:YM)</span>
+                <strong id="readoutJointE">0.0</strong>
+                <div class="motor-state-tag" id="motorTagE"><i class="motor-dot"></i><b id="motorTxtE">3:1 Stop±165°</b></div>
+              </div>
+              <div class="tele-chip joint b2-axis" id="chipJointJ5">
+                <span id="lblJointJ5">J5 Pitch (B2:ZAM)</span>
+                <strong id="readoutJointJ5">0.0</strong>
+                <div class="motor-state-tag" id="motorTagJ5"><i class="motor-dot" style="background:#a855f7;"></i><b id="motorTxtJ5">3:1 Stop±157°</b></div>
+              </div>
+              <div class="tele-chip joint b2-axis" id="chipJointJ6">
+                <span id="lblJointJ6">J6 Tool (B2:EM)</span>
+                <strong id="readoutJointJ6">0.0</strong>
+                <div class="motor-state-tag" id="motorTagJ6"><i class="motor-dot" style="background:#a855f7;"></i><b id="motorTxtJ6">3:1 Stop±166°</b></div>
+              </div>
+            </div>
+            <div class="stepper-diag-summary" id="stepperDiagSummary">
+              Plug 1 USB cable from your 4-Port Base Hub to connect Board #1 (COM A) &amp; Board #2 (COM B).
+            </div>
+          </div>
+        </div>
+
+        <div class="gcode-live-bar" style="flex-wrap:wrap; gap:8px;">
+          <span style="font-size:11.5px;">
+            B1: <strong id="liveGcodePreview" style="color:var(--accent);">G1 X0.00 Y0.00 Z0.00 E0.00 F2400</strong>
+            &nbsp;|&nbsp;
+            B2: <strong id="liveGcodePreviewB2" style="color:#c084fc;">G1 X-90.00 Y180.00 Z117.50 F2400</strong>
+          </span>
+          <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-family:sans-serif;">
+            <input type="checkbox" id="chkStreamLive" checked />
+            Stream live moves to B1 + B2
+          </label>
+        </div>
+
+        <!-- Real-Time 3D Capsule, Base/Desk/Wall & Trajectory Collision Guard Bar -->
+        <div class="gcode-live-bar" id="collisionGuardBar" style="flex-wrap:wrap; gap:10px; margin-top:6px; border-top:1px solid rgba(148,163,184,0.16); padding-top:7px;">
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-weight:700; font-size:11.5px; color:#e2e8f0;">
+              <input type="checkbox" id="chkCollisionGuard" checked />
+              3D Collision Guard
+            </label>
+            <span id="collisionStatusBadge" style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(34,197,94,0.16); border:1px solid rgba(34,197,94,0.45); color:#4ade80;">
+              CLEAR (+11.4 mm)
+            </span>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--text-muted);" title="Minimum 3D safety clearance buffer around Base Enclosure, Desk Z=0, Wall Y-plane, and self-links">
+              Margin:
+              <input type="number" id="numSafetyMargin" value="3" min="0" max="25" step="1" style="width:46px; padding:2px 4px; font-size:11px;" />
+              mm
+            </label>
+            <button class="btn btn-sm" id="btnSyncUprightHome" style="padding:2px 8px; font-size:11px; border-color:#38bdf8; color:#bae6fd;" title="Align software &amp; connected Dual Creality boards to physical Upright CAD Home (J1=0, J2=90, J3=0, J4=0, J5=0, J6=0 via G92)">
+              Sync Upright Home (G92)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dual Joystick Control Deck -->
+      <div class="panel joystick-deck">
+        <div class="stick-unit">
+          <div class="stick-label" id="lblLeftStick">LEFT STICK: X / Y (Desk IK)</div>
+          <div class="virtual-stick" id="leftStickPad">
+            <div class="stick-knob"></div>
+          </div>
+          <span class="hint">Spring-return drag</span>
+        </div>
+
+        <div class="joy-center-controls">
+          <div class="gamepad-banner" id="gamepadBanner">
+            <span id="gamepadText">Plug in any USB / Xbox / PS Joystick &amp; press a button</span>
+            <span class="hint">Gamepad API</span>
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span class="hint" style="font-weight:700;">STICK MODE:</span>
+            <div class="mode-switch">
+              <button id="btnJogCartesian" class="active">6-DOF IK</button>
+              <button id="btnJogJoints">J1–J4</button>
+              <button id="btnJogWrist">Wrist J5/J6</button>
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <label for="joySpeedRange">Jog Speed</label>
+            <input type="range" id="joySpeedRange" min="0.2" max="2.5" step="0.1" value="1.0" />
+            <span id="joySpeedVal">1.0x</span>
+          </div>
+
+          <div class="slider-row">
+            <label for="gripperRange">Servo Claw (B2)</label>
+            <input type="range" id="gripperRange" min="0" max="120" step="1" value="45" />
+            <span id="gripperVal">45&deg;</span>
+          </div>
+        </div>
+
+        <div class="stick-unit">
+          <div class="stick-label" id="lblRightStick">RIGHT STICK: Z / Tool J6</div>
+          <div class="virtual-stick" id="rightStickPad">
+            <div class="stick-knob"></div>
+          </div>
+          <span class="hint">Up/Dn: Z &bull; L/R: J6</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Tabbed 6-Axis Control Suite -->
+    <aside class="panel right-col">
+      <nav class="tabs-nav">
+        <button class="tab-btn active" data-tab="tabManual">7-Axis Jog</button>
+        <button class="tab-btn" data-tab="tabGcode">Draw G-Code</button>
+        <button class="tab-btn" data-tab="tabVision">AI Camera</button>
+        <button class="tab-btn" data-tab="tabCad">23 STLs</button>
+        <button class="tab-btn" data-tab="tabConfig">Dual Setup</button>
+        <button class="tab-btn" data-tab="tabConsole">Console</button>
+      </nav>
+
+      <!-- TAB 1: 6-DOF Cartesian + Orientation & 6-Motor Direct Jog -->
+      <div class="tab-pane active" id="tabManual">
+        <div class="card">
+          <h3>
+            <span>6-DOF Pose &amp; Wrist Orientation</span>
+            <span style="display:inline-flex; gap:4px;">
+              <button class="btn btn-sm" data-pitch-preset="-90" title="Keep pen/claw perpendicular to desk">Down -90&deg;</button>
+              <button class="btn btn-sm" data-pitch-preset="-45" title="45-deg angled approach">45&deg;</button>
+              <button class="btn btn-sm" data-pitch-preset="0" title="Horizontal forward reach">Fwd 0&deg;</button>
+            </span>
+          </h3>
+          <div class="slider-row">
+            <label>X Left/Right</label>
+            <input type="range" id="sliderCartX" min="-510" max="510" step="1" value="0" />
+            <input type="number" id="numCartX" value="0" step="1" />
+          </div>
+          <div class="slider-row">
+            <label>Y Forward</label>
+            <input type="range" id="sliderCartY" min="45" max="585" step="1" value="320" />
+            <input type="number" id="numCartY" value="320" step="1" />
+          </div>
+          <div class="slider-row">
+            <label>Z Height</label>
+            <input type="range" id="sliderCartZ" min="-20" max="700" step="1" value="35" />
+            <input type="number" id="numCartZ" value="35" step="1" />
+          </div>
+          <div class="slider-row">
+            <label>Pitch (&deg;)</label>
+            <input type="range" id="sliderCartPitch" min="-150" max="60" step="1" value="-90" />
+            <input type="number" id="numCartPitch" value="-90" step="1" />
+          </div>
+          <div class="slider-row">
+            <label>J4 Roll (&deg;)</label>
+            <input type="range" id="sliderCartRoll" min="-180" max="180" step="1" value="0" />
+            <input type="number" id="numCartRoll" value="0" step="1" />
+          </div>
+          <div class="slider-row">
+            <label>J6 Tool (&deg;)</label>
+            <input type="range" id="sliderCartW" min="-180" max="180" step="1" value="180" />
+            <input type="number" id="numCartW" value="180" step="1" />
+          </div>
+        </div>
+
+        <!-- 7th-Axis Ender-3 V-Slot Linear Rail Control Card -->
+        <div class="card" style="border-color:rgba(249,115,22,0.45);">
+          <h3 style="flex-wrap:wrap; gap:6px;">
+            <span id="railCardTitle" style="color:#fdba74;">7th-Axis Ender-3 Linear Rail (B1:Z Creality + Z-STOP)</span>
+            <span style="display:inline-flex; align-items:center; gap:8px; font-size:11px; font-weight:600;">
+              <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+                <input type="checkbox" id="chkRail7Enabled" checked /> Active
+              </label>
+              <label style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;" title="Automatically glides the Ender-3 rail during X/Y moves and wide G-code jobs so the cobot stays in its sweet spot!">
+                <input type="checkbox" id="chkRail7AutoTrack" checked /> Auto-Glide
+              </label>
+            </span>
+          </h3>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+            <select id="selRail7Axis" style="flex:1; font-size:11.5px; padding:3px 6px;">
+              <option value="x" selected>Left / Right Track (X-Rail Parallel to Wall/Desk)</option>
+              <option value="y">Front / Back Track (Y-Rail Toward/Away)</option>
+            </select>
+            <span class="hint" id="lblRailB2Z" style="white-space:nowrap; color:#c084fc; font-weight:700;">B2:Z = 117.5 mm</span>
+          </div>
+
+          <div class="slider-row">
+            <label>J7 Rail (mm)</label>
+            <input type="range" id="sliderRailJ7" min="-117.5" max="117.5" step="0.5" value="0" />
+            <input type="number" id="numRailJ7" value="0" step="1" />
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-sm" data-jog-rail="-25">Rail -25mm</button>
+            <button class="btn btn-sm" id="btnCenterRail7">Center (0mm)</button>
+            <button class="btn btn-sm" data-jog-rail="25">Rail +25mm</button>
+            <button class="btn btn-primary btn-sm" id="btnHomeRail7" style="background:#ea580c; border-color:#f97316;" title="Send G28 Z to Board #2 (Z-STOP switch) then move to mid-rail center">Home Rail (G28 Z)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 id="directJogCardTitle">Direct 6-Motor Bench Jog (B1: J1–J2 &bull; B2 SKR Sensorless: J3–J6)</h3>
+          <div class="btn-row">
+            <button class="btn btn-sm" data-jog-motor="x" data-jog-amt="-10">J1 -10&deg;</button>
+            <button class="btn btn-sm" data-jog-motor="x" data-jog-amt="10">J1 +10&deg;</button>
+            <button class="btn btn-sm" data-jog-motor="y" data-jog-amt="-5">J2 -5&deg;</button>
+            <button class="btn btn-sm" data-jog-motor="y" data-jog-amt="5">J2 +5&deg;</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-sm" id="btnSlowTestJ2" style="width:100%; border-color:#f59e0b; color:#fde68a;" title="Applies 60:1 anti-stall jerk/accel (M205 Y0.5, M203 Y16) and moves J2 +4°/-4° at ultra-slow 30 RPM (F180) to isolate firmware speed stall vs. crossed coil wires">Slow-Test J2 (30 RPM Anti-Stall Check)</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-sm" data-jog-motor="z" data-jog-amt="-10">J3 -10&deg;</button>
+            <button class="btn btn-sm" data-jog-motor="z" data-jog-amt="10">J3 +10&deg;</button>
+            <button class="btn btn-sm" data-jog-motor="e" data-jog-amt="-15">J4 -15&deg;</button>
+            <button class="btn btn-sm" data-jog-motor="e" data-jog-amt="15">J4 +15&deg;</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-sm" style="border-color:#7c3aed;" data-jog-motor="j5" data-jog-amt="-12">J5 -12&deg;</button>
+            <button class="btn btn-sm" style="border-color:#7c3aed;" data-jog-motor="j5" data-jog-amt="12">J5 +12&deg;</button>
+            <button class="btn btn-sm" style="border-color:#7c3aed;" data-jog-motor="j6" data-jog-amt="-15">J6 -15&deg;</button>
+            <button class="btn btn-sm" style="border-color:#7c3aed;" data-jog-motor="j6" data-jog-amt="15">J6 +15&deg;</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>
+            <span>6-Axis Teach &amp; Replay Waypoints</span>
+            <span class="hint" id="waypointCount">0 pts</span>
+          </h3>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" id="btnRecordWaypoint">+ Record 6-DOF Pose</button>
+            <button class="btn btn-success btn-sm" id="btnPlayWaypoints">&#9654; Play</button>
+            <button class="btn btn-sm" id="btnClearWaypoints">Clear</button>
+            <label style="display:flex; align-items:center; gap:4px; font-size:11.5px;">
+              <input type="checkbox" id="chkLoopWaypoints" /> Loop
+            </label>
+          </div>
+          <div class="waypoint-list" id="waypointList"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Cartesian G-Code Plotter -->
+      <div class="tab-pane" id="tabGcode">
+        <div class="card">
+          <h3>
+            <span>6-Axis Cartesian G-Code Plotter</span>
+            <select id="gcodeSurfaceSelect" style="font-size:11.5px; padding:2px 6px;">
+              <option value="desk" selected>Ground / Desk (X/Y, Z=0)</option>
+              <option value="wall">Vertical Wall (Y-Plane, X/Z Lane)</option>
+            </select>
+          </h3>
+          <div class="btn-row">
+            <button class="btn btn-sm" data-sample="square">Square</button>
+            <button class="btn btn-sm" data-sample="circle">Circle</button>
+            <button class="btn btn-sm" data-sample="star">5-Pt Star</button>
+            <button class="btn btn-sm" data-sample="spiral">Spiral</button>
+            <button class="btn btn-sm" data-sample="wide_mural" style="border-color:#f97316; color:#fdba74;" title="720x235mm Full-Reach Wrap-Around Mural across Left Wing, Front Stadium &amp; Right Wing!">Full-Reach Mural</button>
+            <button class="btn btn-sm" id="btnFitFullReach" style="border-color:#38bdf8; color:#7dd3fc;" title="Auto-scale current G-code pattern to fill the maximum collision-free reachable zone!">Max-Scale</button>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              Load .gcode
+              <input type="file" id="gcodeFileInput" accept=".gcode,.nc,.txt" style="display:none;" />
+            </label>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field">
+              <label id="lblOriginX">Paper Center X (mm)</label>
+              <input type="number" id="gcodeOriginX" value="0" />
+            </div>
+            <div class="field">
+              <label id="lblOriginY">Paper Center Y (mm)</label>
+              <input type="number" id="gcodeOriginY" value="320" />
+            </div>
+            <div class="field" id="fieldOriginZ" style="display:none;">
+              <label id="lblOriginZ">Wall Center Z Lane (mm)</label>
+              <input type="number" id="gcodeOriginZ" value="355" />
+            </div>
+            <div class="field">
+              <label>Artwork Scale (&times;)</label>
+              <input type="number" id="gcodeScale" value="1.0" step="0.2" min="0.2" max="8.0" title="Scale G-code X/Y dimensions up or down across your full reachable workspace!" />
+            </div>
+            <div class="field">
+              <label>Draw Feedrate (F)</label>
+              <input type="number" id="gcodeFeedrate" value="2400" step="100" />
+            </div>
+            <div class="field">
+              <label>IK Sub-Segment (mm)</label>
+              <input type="number" id="gcodeSegMm" value="1.5" step="0.5" min="0.5" max="10" />
+            </div>
+          </div>
+
+          <textarea class="gcode-box" id="gcodeInput" spellcheck="false"></textarea>
+
+          <div class="btn-row">
+            <button class="btn btn-sm" id="btnPreviewGcode">Preview Toolpath</button>
+            <button class="btn btn-success btn-sm" id="btnRunGcode">&#9654; Draw on 6-Axis</button>
+            <button class="btn btn-danger btn-sm" id="btnStopGcode">&#9632; Stop</button>
+          </div>
+
+          <div class="progress-track">
+            <div class="progress-bar" id="gcodeProgressBar"></div>
+          </div>
+          <div class="hint" id="gcodeStatusText">Ready — Joint 5 counter-pitches automatically to hold pen perpendicular (-90&deg;) across the entire page.</div>
+        </div>
+      </div>
+
+      <!-- TAB 2.2: AI USB Camera Feed (Port 3 on Internal 4-Port Base USB Hub) -->
+      <div class="tab-pane" id="tabVision">
+        <div class="card">
+          <h3>
+            <span>Wrist AI Object-Detection Camera</span>
+            <span class="hint" id="camStatusBadge">Idle</span>
+          </h3>
+          <div class="field">
+            <label>Select UVC / Amazon USB Camera (Hub Port 3)</label>
+            <select id="cameraSelect">
+              <option value="">Default USB Webcam</option>
+            </select>
+          </div>
+          <div class="cam-preview-wrap">
+            <video id="aiCamVideo" autoplay playsinline muted style="display:none;"></video>
+            <div class="cam-reticle"></div>
+            <span class="hint" id="aiCamPlaceholder">Click "Start USB Camera" to stream wrist vision</span>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" id="btnStartCam">Start USB Camera</button>
+            <button class="btn btn-sm" id="btnStopCam">Stop</button>
+            <button class="btn btn-sm" id="btnLookDownCam" title="Pitch J5 straight down (-90°) at desk workspace">Aim J5 Down (-90&deg;)</button>
+          </div>
+          <div class="hint" style="line-height:1.5;">
+            Mounts under <strong>Part 22 (Joint 6 Tool Flange)</strong> and threads down the hollow &Oslash;17.6mm shoulder &amp; &Oslash;23.6mm waist spindles into <strong>Port 3 of the internal 4-Port USB 2.0 Hub</strong>.
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2.5: All 23 3D Printable Modular 2" PVC 7-Axis Cobot STL Parts -->
+      <div class="tab-pane" id="tabCad">
+        <div class="card">
+          <h3>
+            <span>Clean 23-Part Modular 2&Prime; PVC Cobot STLs</span>
+            <span class="hint" id="stlBboxBadge">-- mm</span>
+          </h3>
+
+          <div class="field">
+            <label>Inspect Printable Part (Stage 1 Base/Shoulder + Stage 2 Modular 2&Prime; Schedule 40 PVC Sockets)</label>
+            <select id="stlPartSelect"></select>
+          </div>
+
+          <div style="width:100%; border-radius:7px; overflow:hidden; border:1px solid var(--border);">
+            <canvas id="stlPreviewCanvas" style="display:block; width:100%; height:210px; cursor:grab;"></canvas>
+          </div>
+
+          <div class="hint" id="stlMaterialText" style="color:#bae6fd; font-weight:600;"></div>
+          <div class="hint" id="stlPartNotes"></div>
+
+          <div class="btn-row">
+            <a class="btn btn-primary btn-sm" id="btnDownloadStl" href="./stl/01_base_enclosure_dual_creality427.stl" download style="text-decoration:none;">
+              &#11015; Download .STL
+            </a>
+            <a class="btn btn-sm" href="./stl/cobot_6axis_complete_master.blend" download style="text-decoration:none;">
+              6-Axis Master .blend
+            </a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>7-Axis Cobot Full Hardware Inventory Summary</h3>
+          <div class="hint" style="line-height:1.55;">
+            &bull; <strong>Option B Hybrid Boards:</strong> B1 <code>Creality V4.2.7</code> (J1,J2,J7 Switches) + B2 <code>BTT SKR Mini E3 V3.0</code> (4&times; TMC2209 J3–J6 Sensorless + Claw) + 2&times; <code>WAGO 221-415</code> + 4-Port USB Hub<br/>
+            &bull; <strong>Printed Sensorless Hard-Stoppers:</strong> J3=<code>&plusmn;155&deg;</code> (Part 12/15), J4=<code>&plusmn;165&deg;</code> (Part 15/16), J5=<code>&plusmn;157&deg;</code> (Part 16/19), J6=<code>&plusmn;166&deg;</code> (Part 19/21) &mdash; <strong>0 endstop wires inside arm!</strong><br/>
+            &bull; <strong>Modular 2&Prime; Schedule 40 PVC Links:</strong> Bicep (<code>Part 11 &harr; 12</code>: cut <code>78.0 mm / 3.07&Prime;</code>) &amp; Forearm (<code>Part 16A &harr; 16B</code>: cut <code>60.0 mm / 2.36&Prime;</code>) &mdash; swap reach anytime without re-printing!<br/>
+            &bull; <strong>Tapered Bearings (6&times;):</strong> 4&times; <code>uxcell 32907</code> (J1 Waist &amp; J3 Elbow!) + 2&times; <code>Kozelo 32906X</code> (J2 Shoulder)<br/>
+            &bull; <strong>Motors &amp; Couplings:</strong> 3&times; <code>42-40</code> (J1–J3) + 3&times; <code>42-34</code> (J4–J6) + Ender-3 <code>J7</code> Rail + 4&times; <code>WINSINN 20T 8mm</code> Pulleys + 4&times; <code>8mm</code> Steel Flanges
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Dual-Board Setup, Geometry & 6-Axis M92 Calibration -->
+      <div class="tab-pane" id="tabConfig">
+        <div class="card">
+          <h3>Controller Architecture</h3>
+          <div class="field">
+            <label>Selected Controller Profile</label>
+            <select id="cfgBoardSelect">
+              <option value="hybrid_creality_skr_v3" selected>Option B: Creality 4.2.7 (J1,J2,J7) + SKR Mini E3 V3 (J3–J6 Sensorless)</option>
+              <option value="dual_creality_427">2&times; Creality V4.2.7 Silent (6–8 Axis Cobot)</option>
+              <option value="creality_427">Creality V4.2.7 Silent (Single Board)</option>
+              <option value="creality_422">Creality V4.2.2 Mainboard</option>
+              <option value="skr_mini_e3_v3">BigTreeTech SKR Mini E3 V3.0</option>
+              <option value="skr_mini_e3_v2">BigTreeTech SKR Mini E3 V1.2 / V2.0</option>
+              <option value="generic_marlin">Generic Marlin / Klipper Multi-MCU</option>
+            </select>
+          </div>
+          <div class="hint" id="boardPinoutNotes" style="line-height:1.5;"></div>
+        </div>
+
+        <div class="card">
+          <h3>
+            <span id="diagCardTitle">6-Axis Motor Diagnostics</span>
+            <span class="hint" id="diagLastChecked">Not checked</span>
+          </h3>
+          <div class="btn-row">
+            <button class="btn btn-sm" id="btnCfgCheckM122" style="display:none;">Read Drivers (M122)</button>
+            <button class="btn btn-primary btn-sm" id="btnCfgDetectMotors">Sequential Spin Test (J1 &rarr; J6)</button>
+          </div>
+          <table class="calib-table" id="uartDiagTable" style="display:none;">
+            <thead>
+              <tr><th>Port</th><th>UART</th><th>Coils</th><th>Current</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong id="portLblX">X</strong></td><td id="diagUartX">--</td><td id="diagCoilX">--</td><td id="diagMaX">--</td></tr>
+              <tr><td><strong id="portLblY">Y</strong></td><td id="diagUartY">--</td><td id="diagCoilY">--</td><td id="diagMaY">--</td></tr>
+              <tr><td><strong id="portLblZ">Z</strong></td><td id="diagUartZ">--</td><td id="diagCoilZ">--</td><td id="diagMaZ">--</td></tr>
+              <tr><td><strong id="portLblE">E</strong></td><td id="diagUartE">--</td><td id="diagCoilE">--</td><td id="diagMaE">--</td></tr>
+            </tbody>
+          </table>
+          <div class="hint" id="diagTipText"></div>
+        </div>
+
+        <div class="card">
+          <h3>Modular 2&Prime; PVC Cobot CAD Dimensions (mm)</h3>
+          <div class="form-grid-2">
+            <div class="field">
+              <label>2&Prime; PVC Bicep L1 (J2&rarr;J3)</label>
+              <input type="number" id="cfgL1" value="200" min="162" max="450" step="0.5" />
+            </div>
+            <div class="field">
+              <label>2&Prime; PVC Forearm L2 (J3&rarr;J5)</label>
+              <input type="number" id="cfgL2" value="210" min="190" max="450" step="0.5" />
+            </div>
+            <div class="field">
+              <label>Shoulder J2 Height (SH_Z)</label>
+              <input type="number" id="cfgBaseH" value="280.1" min="0" max="450" step="0.1" />
+            </div>
+            <div class="field">
+              <label>Tool Barrel L3 (J5&rarr;TCP)</label>
+              <input type="number" id="cfgToolZ" value="61.3" min="0" max="220" step="0.1" title="61.3mm bare J6 flange; add pen/gripper length in mm" />
+            </div>
+            <div class="field">
+              <label>Head Neck (J5&rarr;J6 Axis)</label>
+              <input type="number" id="cfgHeadNeck" value="77.8" min="0" max="180" step="0.1" />
+            </div>
+            <div class="field">
+              <label>Lateral Offset (J1&rarr;Head X)</label>
+              <input type="number" id="cfgLatOffset" value="69.0" min="-160" max="160" step="0.5" />
+            </div>
+          </div>
+          <div class="field">
+            <label>Elbow Kinematics Coupling</label>
+            <select id="cfgLinkage">
+              <option value="serial" selected>6-Axis Serial Tubular Cobot (Relative Elbow J3)</option>
+              <option value="parallel">Parallel 4-Bar Linkage</option>
+            </select>
+          </div>
+          <div class="hint" id="pvcCutReadout" style="margin-top:6px; padding:7px 9px; border-radius:6px; background:rgba(14,165,233,0.12); border:1px solid rgba(56,189,248,0.38); line-height:1.5;"></div>
+        </div>
+
+        <div class="card">
+          <h3 id="calibCardTitle">6-Axis Calibration (M92 Steps/Deg @ 1/16)</h3>
+          <table class="calib-table">
+            <thead>
+              <tr>
+                <th>Joint / Port</th>
+                <th>Total Ratio</th>
+                <th>Invert</th>
+                <th>M92</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong id="calLblX">J1 (B1:X)</strong></td>
+                <td><input type="number" id="ratioX" value="30.0" step="0.1" min="0.1" /></td>
+                <td><input type="checkbox" id="invX" /></td>
+                <td id="m92X">266.67</td>
+              </tr>
+              <tr>
+                <td><strong id="calLblY">J2 (B1:Y)</strong></td>
+                <td><input type="number" id="ratioY" value="60.0" step="0.1" min="0.1" /></td>
+                <td><input type="checkbox" id="invY" /></td>
+                <td id="m92Y">533.33</td>
+              </tr>
+              <tr>
+                <td><strong id="calLblZ" style="color:#c084fc;">J3 (B2:XM)</strong></td>
+                <td><input type="number" id="ratioZ" value="3.0" step="0.1" min="0.1" /></td>
+                <td><input type="checkbox" id="invZ" /></td>
+                <td id="m92Z">26.67</td>
+              </tr>
+              <tr>
+                <td><strong id="calLblE" style="color:#c084fc;">J4 (B2:YM)</strong></td>
+                <td><input type="number" id="ratioE" value="3.0" step="0.1" min="0.1" /></td>
+                <td><input type="checkbox" id="invE" /></td>
+                <td id="m92E">26.67</td>
+              </tr>
+              <tr>
+                <td><strong id="calLblJ5" style="color:#c084fc;">J5 (B2:ZAM)</strong></td>
+                <td><input type="number" id="ratioJ5" value="3.0" step="0.1" min="0.1" /></td>
+                <td><input type="checkbox" id="invJ5" /></td>
+                <td id="m92J5">26.67</td>
+              </tr>
+              <tr>
+                <td><strong id="calLblJ6" style="color:#c084fc;">J6 (B2:EM)</strong></td>
+                <td><input type="number" id="ratioJ6" value="3.0" step="0.1" min="0.1" /></td>
+                <td><input type="checkbox" id="invJ6" /></td>
+                <td id="m92J6">26.67</td>
+              </tr>
+              <tr>
+                <td><strong id="calLblJ7" style="color:#fb923c;">J7 Rail (B1:Z)</strong></td>
+                <td><input type="number" id="cfgRailM92" value="80.0" step="0.5" min="1" title="80.0 steps/mm = Ender-3 20T GT2 Belt; 400.0 = Ender-3 T8 Leadscrew" /></td>
+                <td><input type="checkbox" id="invJ7" /></td>
+                <td id="m92J7">80.00</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="form-grid-2" style="margin-top:4px;">
+            <div class="field">
+              <label>J7 Ender-3 Rail Travel (mm)</label>
+              <input type="number" id="cfgRailTravel" value="235" step="5" min="50" max="1500" />
+            </div>
+            <div class="field">
+              <label>SCARA Z Lead (mm/rev)</label>
+              <input type="number" id="cfgZLead" value="8.0" step="1" />
+            </div>
+            <div class="field" id="fieldMotorMa" style="display:flex;">
+              <label>B2 Base TMC2209 (mA)</label>
+              <input type="number" id="cfgMotorMa" value="580" step="30" min="250" max="1200" title="Scales SKR Mini E3 V3 currents: J3 42-40 (1.35x ≈ 783mA), J4 42-34 (0.95x ≈ 551mA), J5 42-34 (580mA), J6 42-34 (0.9x ≈ 522mA)" />
+            </div>
+          </div>
+
+          <!-- Board #2 SKR Mini E3 V3.0 TMC2209 StallGuard4 Sensorless Homing Tuning Box -->
+          <div id="sensorlessConfigBox" style="margin-top:8px; padding:8px; border-radius:7px; border:1px solid rgba(168,85,247,0.42); background:rgba(88,28,135,0.16);">
+            <div style="font-size:11.5px; font-weight:700; color:#e9d5ff; margin-bottom:5px;">
+              B2 SKR Mini E3 V3.0 &mdash; TMC2209 StallGuard4 Sensorless Homing (4&times; Red DIAG Jumpers ON)
+            </div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label>J3 Elbow SG (M914 X)</label>
+                <input type="number" id="cfgSgJ3" value="75" min="0" max="255" step="5" title="0..255 (higher = more sensitive stall against Part 12/15 ±155° stopper)" />
+              </div>
+              <div class="field">
+                <label>J4 Roll SG (M914 Y)</label>
+                <input type="number" id="cfgSgJ4" value="70" min="0" max="255" step="5" title="0..255 (higher = more sensitive stall against Part 15/16 ±165° stopper)" />
+              </div>
+              <div class="field">
+                <label>J5 Wrist SG (M914 Z)</label>
+                <input type="number" id="cfgSgJ5" value="70" min="0" max="255" step="5" title="0..255 (higher = more sensitive stall against Part 16/19 ±157° stopper)" />
+              </div>
+              <div class="field" style="justify-content:flex-end;">
+                <button class="btn btn-sm" id="btnApplySensorlessM914" style="border-color:#a855f7; color:#e9d5ff; width:100%;">Apply M906 + M914 (B2)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" id="btnSendM92">Apply M92 to B1 + B2</button>
+            <button class="btn btn-sm" id="btnSaveEeprom" title="Send M500 to store in EEPROM on both boards">Save EEPROM (M500)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: Live Dual-Board Serial Terminal -->
+      <div class="tab-pane" id="tabConsole">
+        <div class="console-log" id="consoleLog"></div>
+        <div class="console-input-row">
+          <select id="consoleTargetSelect" style="width:88px; flex-shrink:0;" title="Choose target board">
+            <option value="b1">Board #1</option>
+            <option value="b2">Board #2</option>
+            <option value="both">Both B1+B2</option>
+          </select>
+          <input type="text" id="consoleInput" placeholder="Send G-code (e.g. M302 S0, M115, G1 X30 F1500)..." />
+          <button class="btn btn-primary" id="btnSendConsole">Send</button>
+          <button class="btn btn-sm" id="btnClearConsole">Clear</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-sm" data-raw-gcode="M115">M115 Info</button>
+          <button class="btn btn-sm" data-raw-gcode="M302 S0">M302 Unlock E</button>
+          <button class="btn btn-sm" data-raw-gcode="M114">M114 Pos</button>
+          <button class="btn btn-sm" data-raw-gcode="M119">M119 Endstops</button>
+          <button class="btn btn-sm" data-raw-gcode="M503">M503 Settings</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="./js/app.js?v=j2_antistall_v30"></script>
+</body>
+</html>

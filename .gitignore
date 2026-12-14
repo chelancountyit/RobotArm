@@ -1,0 +1,12 @@
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+
+# Blender auto-save backups
+*.blend1
+*.blend2
+
+# OS / Editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
