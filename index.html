@@ -100,6 +100,7 @@
 
           <div class="btn-row">
             <button class="btn btn-sm" id="btnViewStyle" style="border-color:#38bdf8; color:#7dd3fc;" title="Cycle Blender 3D CAD / X-Ray Hybrid / 2D Skeleton">View: Blender 3D</button>
+            <button class="btn btn-sm" id="btnExplode3D" style="border-color:#f59e0b; color:#fde68a;" title="Separate all 7 kinematic subassemblies along their true 3D joint axes (OFF -> 55% -> 100% Exploded View)">Explode: OFF</button>
             <button class="btn btn-sm" id="btnParkPose">Park Pose</button>
             <button class="btn btn-sm" id="btnPenToggle">Pen Down (Z=0)</button>
             <button class="btn btn-sm" id="btnClearInk">Clear Ink</button>
@@ -508,8 +509,20 @@
               &#11015; Download .STL
             </a>
             <a class="btn btn-sm" href="./stl/cobot_6axis_complete_master.blend" download style="text-decoration:none;">
-              6-Axis Master .blend
+              Assembled .blend
             </a>
+            <a class="btn btn-sm" href="./stl/cobot_7axis_exploded_master.blend" download style="text-decoration:none; border-color:#f59e0b; color:#fde68a;">
+              Exploded .blend
+            </a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>High-Res Exploded CAD Assembly Blueprints</h3>
+          <div class="btn-row" style="flex-wrap:wrap;">
+            <a class="btn btn-sm" href="./docs/cad_7axis_full_master_exploded_view.png" target="_blank" style="text-decoration:none; border-color:#38bdf8; color:#bae6fd;">Full 7-Axis Master Poster</a>
+            <a class="btn btn-sm" href="./docs/cad_stage1_base_waist_shoulder_exploded.png" target="_blank" style="text-decoration:none;">Stage 1: Base &amp; Shoulder</a>
+            <a class="btn btn-sm" href="./docs/cad_stage2_pvc_elbow_wrist_head_exploded.png" target="_blank" style="text-decoration:none;">Stage 2: 2&Prime; PVC &amp; Head</a>
           </div>
         </div>
 
@@ -732,6 +745,6 @@
     </aside>
   </main>
 
-  <script type="module" src="./js/app.js?v=j2_antistall_v30"></script>
+  <script type="module" src="./js/app.js?v=j2_beltlock_v32"></script>
 </body>
 </html>

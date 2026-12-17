@@ -17,13 +17,13 @@ import {
   railOffsetToBoard2Z,
   sweepTrajectoryCollision,
 } from './kinematics.js?v=pvc2in_v28';
-import { SkrSerialController } from './serial.js?v=serial_fix_v25';
+import { SkrSerialController } from './serial.js?v=exploded3d_v31';
 import { StepperDiagnosticsParser } from './stepperDiagnostics.js?v=wall_v7';
 import { JoystickController } from './joystick.js?v=wall_v7';
-import { ArmVisualizer } from './visualizer.js?v=part12_screws_v29';
+import { ArmVisualizer } from './visualizer.js?v=exploded3d_v31';
 import { SAMPLE_GCODE_PATTERNS, parseCartesianGcode } from './gcode.js?v=full_reach_v26';
 import { getBoardProfile } from './boards.js?v=optionb_hybrid_v27';
-import { PRINTABLE_BASE_SHOULDER_PARTS, StlCadViewer } from './stlViewer.js?v=part12_screws_v29';
+import { PRINTABLE_BASE_SHOULDER_PARTS, StlCadViewer } from './stlViewer.js?v=j2_beltlock_v32';
 
 // Application State (6-DOF Cartesian + Orientation + 7th-Axis Rail + 2" PVC Links)
 const cfg = structuredClone(DEFAULT_ARM_CONFIG);
@@ -1480,6 +1480,17 @@ function bindUi() {
       $('btnViewStyle').textContent = lblMap[st] || 'View: Blender 3D';
     });
   }
+  if ($('btnExplode3D')) {
+    $('btnExplode3D').addEventListener('click', () => {
+      const ef = visualizer.cycleExplodeFactor();
+      const pct = Math.round(ef * 100);
+      $('btnExplode3D').textContent = pct === 0 ? 'Explode: OFF' : `Explode: ${pct}%`;
+      $('btnExplode3D').style.background = pct === 0 ? '' : 'rgba(245, 158, 11, 0.22)';
+      if (pct > 0 && $('btnViewStyle')) {
+        $('btnViewStyle').textContent = visualizer.renderStyle === 'hybrid' ? 'View: 3D X-Ray' : 'View: Blender 3D';
+      }
+    });
+  }
   if ($('chkCollisionGuard')) {
     $('chkCollisionGuard').addEventListener('change', (e) => {
       collisionGuardEnabled = e.target.checked;
@@ -1856,7 +1867,7 @@ function initStlTab() {
 
   const selectPart = async (idx) => {
     const part = PRINTABLE_BASE_SHOULDER_PARTS[idx] || PRINTABLE_BASE_SHOULDER_PARTS[0];
-    const url = `./stl/${part.file}?v=part12_screws_v29`;
+    const url = `./stl/${part.file}?v=j2_beltlock_v32`;
     $('btnDownloadStl').href = url;
     $('btnDownloadStl').setAttribute('download', part.file);
     $('stlMaterialText').textContent = `Print: ${part.material}`;

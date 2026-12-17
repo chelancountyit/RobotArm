@@ -1216,28 +1216,39 @@ def make_revolved_profile(name, rz_points, center_xy=(0.0, 0.0), segs=96):
     return create_obj_from_bmesh(name, bm)
 
 
-def make_support_free_gt2_gear(name, rz_profile_fn, center_xy=(0.0, 0.0), teeth=60, samples_per_tooth=6):
+def make_support_free_gt2_gear(name, rz_profile_fn, center_xy=(0.0, 0.0), teeth=60, samples_per_tooth=16):
     """
-    100% watertight, zero-boolean pure-quad revolved GT2 toothed pulley with captive dual belt-guide flanges.
-    rz_profile_fn(r_tooth) returns a closed list of (r, z) points along the +Z print axis where every upper
-    outward ramp has ΔZ >= 1.08 * (flange_r - root_r) (<= 42.8 deg from vertical -> 100% support-free FDM printing!).
+    100% watertight, zero-boolean pure-quad revolved FDM-Compensated Gates 2GT toothed pulley with captive dual belt-guide flanges.
+    Fixes 3D-printed GT2 belt slip by replacing coarse 6-sample cosine bumps with a 16-sample True 2GT Deep-Lock Profile:
+      - +0.174 mm radial FDM nozzle-pullback & shrinkage compensation (outer_r = pitch_r - 0.08 -> prints at true Ø37.75mm 60T OD!).
+      - Wide 0.56 mm flat crest land (28% pitch) so a 0.40 mm FDM nozzle extrudes full-height crests without corner clipping!
+      - Full 0.925 mm deep semicircular 2GT root trough with steep pressure-angle flanks that positively lock every 2GT rubber tooth!
+      - Every upper outward ramp keeps ΔZ >= 1.02 * (flange_r - root_r) (<= 44.4 deg -> 100% support-free FDM printing!).
     """
     pitch = 2.0
     pitch_r = (teeth * pitch) / (2.0 * math.pi)
-    outer_r = pitch_r - 0.254
-    root_r = outer_r - 0.75
+    outer_r = pitch_r - 0.080
+    root_r = outer_r - 0.925
     total_pts = teeth * samples_per_tooth
     cx, cy = center_xy
 
     bm = bmesh.new()
     rings = []
     n_loop = 0
+    crest_half = 0.140  # 28% of 2.0mm pitch = 0.56mm flat nozzle-printable crest land
+    pocket_half = 0.500 - crest_half
     for i in range(total_pts):
         ang = (2.0 * math.pi * i) / total_pts
         ca, sa = math.cos(ang), math.sin(ang)
-        tooth_phase = (i % samples_per_tooth) / samples_per_tooth
-        wave = 0.5 * (1.0 + math.cos(2.0 * math.pi * tooth_phase))
-        r_tooth = root_r + (outer_r - root_r) * (wave ** 0.85)
+        u = (i % samples_per_tooth) / samples_per_tooth  # 0..1 across one 2.0mm tooth pitch
+        dist_crest = min(u, 1.0 - u)                     # 0 at crest center, 0.5 at root center
+        if dist_crest <= crest_half:
+            r_tooth = outer_r
+        else:
+            # Normalized distance from root center (0.0 at root floor -> 1.0 at crest shoulder):
+            t_root = (0.500 - dist_crest) / pocket_half
+            # Semicircular 2GT root floor + steep involute-like lock flanks:
+            r_tooth = root_r + (outer_r - root_r) * (t_root ** 2.15)
         rz_loop = rz_profile_fn(r_tooth)
         n_loop = len(rz_loop)
         rings.append([bm.verts.new((cx + r * ca, cy + r * sa, z)) for (r, z) in rz_loop])
@@ -1511,16 +1522,58 @@ def build_part5_shoulder_pod_32906():
 
 
 def build_part6_shoulder_cap(y_motor_z, shoulder_axle_z):
-    """Part 6: Flush Matte-White End Cap closing the right-side 200-2GT-6 belt chamber (X = +96..+100mm)."""
+    """
+    Part 09: Flush Matte-White Shoulder Belt Cover Cap WITH External Slotted M3 Belt-Pinch Tensioner Track!
+      - 100% Drop-In Compatible with existing printed Part 08 Shoulder Pods (uses the exact same 3x M3 cap screws)!
+      - Prints flat on its smooth exterior X = +100.0mm face (print_rot = 'Y:90.0', 100% ZERO slicer supports!).
+      - Includes:
+          1) Snug 2.8mm-deep lower C-register rim (R_out = 31.30mm inside Part 08's R = 31.80mm lower belt cavity)
+             locking Part 09 against lateral belt-tensioner pushback while keeping +Y wire exit & center axle wide open.
+          2) External Horizontal M3 Belt-Tensioner Slot @ Z = y_motor_z + 20.0mm (241.5mm), Y = 16.0..25.0mm (9.0mm travel!)
+             + 10.20mm-tall interior anti-rotation linear guide track receiving Part 09B Belt-Pinch Tensioner Shoe!
+    """
     cap_x = 98.0
-    c_top = make_cylinder("06_Shoulder_Belt_Cap", COBOT_R, 4.0, center=(cap_x, TURRET_Y, shoulder_axle_z), axis='X', segs=64)
-    c_bot = make_cylinder("CapBot", COBOT_R, 4.0, center=(cap_x, TURRET_Y, y_motor_z), axis='X', segs=64)
-    c_mid = make_box("CapMid", 4.0, COBOT_OD - 0.1, J2_BELT_CENTER, center=(cap_x, TURRET_Y, (y_motor_z + shoulder_axle_z) * 0.5))
+    c_top = make_cylinder("06_Shoulder_Belt_Cap", COBOT_R, 4.6, center=(cap_x, TURRET_Y, shoulder_axle_z), axis='X', segs=64)
+    c_bot = make_cylinder("CapBot", COBOT_R, 4.8, center=(cap_x, TURRET_Y, y_motor_z), axis='X', segs=64)
+    c_mid = make_box("CapMid", 5.0, COBOT_OD - 0.1, J2_BELT_CENTER, center=(cap_x, TURRET_Y, (y_motor_z + shoulder_axle_z) * 0.5))
     bool_op(c_top, c_bot, 'UNION')
     bool_op(c_top, c_mid, 'UNION')
 
-    wire_dome = make_cylinder("CapWirePocket", 16.5, 2.4, center=(cap_x - 1.1, TURRET_Y, shoulder_axle_z), axis='X', segs=44)
+    # Fly-cut X = +96.0mm (inner mating plane) and X = +100.0mm (outer flat print-bed plane) so 0 coplanar boolean seams exist!
+    trim_in = make_box("CapTrimIn", 4.0, 120.0, 180.0, center=(94.0, TURRET_Y, (y_motor_z + shoulder_axle_z) * 0.5))
+    trim_out = make_box("CapTrimOut", 4.0, 120.0, 180.0, center=(102.0, TURRET_Y, (y_motor_z + shoulder_axle_z) * 0.5))
+    bool_op(c_top, trim_in, 'DIFFERENCE')
+    bool_op(c_top, trim_out, 'DIFFERENCE')
+
+    # Anti-Twist Lower Perimeter C-Register Rim (X = +93.2..+96.0mm, seats inside Part 08's R=31.8mm lower belt cavity!)
+    reg_outer = make_cylinder("CapLowerRegOuter", 31.30, 3.6, center=(95.0, TURRET_Y, y_motor_z), axis='X', segs=64)
+    reg_inner = make_cylinder("CapLowerRegInner", 27.60, 6.0, center=(95.0, TURRET_Y, y_motor_z), axis='X', segs=64)
+    reg_cut_top = make_box("CapRegCutTop", 10.0, 90.0, 60.0, center=(95.0, TURRET_Y, y_motor_z + 44.0))
+    reg_cut_rear = make_box("CapRegCutRear", 10.0, 40.0, 90.0, center=(95.0, TURRET_Y + 32.0, y_motor_z))
+    bool_op(reg_outer, reg_inner, 'DIFFERENCE')
+    bool_op(reg_outer, reg_cut_top, 'DIFFERENCE')
+    bool_op(reg_outer, reg_cut_rear, 'DIFFERENCE')
+    bool_op(c_top, reg_outer, 'UNION')
+
+    wire_dome = make_cylinder("CapWirePocket", 16.5, 2.4, center=(96.8, TURRET_Y, shoulder_axle_z), axis='X', segs=44)
     bool_op(c_top, wire_dome, 'DIFFERENCE')
+
+    # External Horizontal M3 Belt-Tensioner Slot + Interior 10.20mm Linear Anti-Rotation Guide Track (@ Z = y_motor_z + 20.0 = 241.5mm)
+    z_tens = y_motor_z + 20.0
+    tens_m3_slot = make_stadium_slot_x(
+        "CapBeltTensionerM3Slot",
+        16.0,
+        z_tens,
+        25.0,
+        z_tens,
+        radius=1.72,
+        len_x=12.0,
+        x_center=98.0,
+        segs=24,
+    )
+    tens_guide_track = make_box("CapTensionerGuideTrack", 2.4, 21.6, 10.20, center=(96.0, 20.5, z_tens))
+    bool_op(c_top, tens_m3_slot, 'DIFFERENCE')
+    bool_op(c_top, tens_guide_track, 'DIFFERENCE')
 
     for ang_deg in (45, 180, 315):
         rad = math.radians(ang_deg)
@@ -1529,7 +1582,42 @@ def build_part6_shoulder_cap(y_motor_z, shoulder_axle_z):
         ch = make_cylinder("CapM3Thru", 1.75, 10.0, center=(cap_x, cy, cz), axis='X', segs=16)
         bool_op(c_top, ch, 'DIFFERENCE')
 
+    c_top["print_rot"] = "Y:90.0"
     return c_top
+
+
+def build_part6b_shoulder_belt_tensioner_shoe(y_motor_z):
+    """
+    Part 09B: Smooth Low-Friction Belt-Pinch Tensioner Shoe for Part 09 Shoulder Belt Cap (X = +78.90 .. +97.00 mm):
+      - Slides horizontally along Part 09's external M3 slot (Y = 16.0 .. 25.0 mm @ Z = 241.5 mm) via 1x M3x16mm bolt + captive M3 nut!
+      - Presses its smooth Ø 11.60 mm (R = 5.80 mm) curved barrel against the flat rubber BACK of the front 200-2GT-6 belt span:
+          * Takes up up to 7.2 mm of belt slack (banjo-tight tension on ALREADY-PRINTED Part 08 pods!).
+          * Increases tooth wrap on BOTH the aluminum WINSINN 20T pulley (155° -> ~198°) and Part 10 60T printed gear!
+      - Parallel 9.80 mm top/bottom anti-rotation flats key into Part 09's 10.20 mm interior track so tightening the M3 screw never twists it!
+      - Prints vertically on its flat X = +97.00 mm base (print_rot = 'Y:90.0') in 4 minutes with 100% ZERO supports!
+    """
+    z_tens = y_motor_z + 20.0
+    y_shoe = 22.80  # Assembled engaged position pressing smooth back of front belt span inward!
+    x_left = 78.90
+    x_right = 97.00
+    len_x = x_right - x_left
+    cx = (x_left + x_right) * 0.5
+
+    shoe = make_cylinder("09b_Shoulder_Belt_Tensioner_Shoe", 5.80, len_x, center=(cx, y_shoe, z_tens), axis='X', segs=48)
+    # Shave top & bottom parallel anti-rotation flats to 9.80 mm height (leaves +/-Y belt-contact faces 100% smooth R=5.80mm cylinders!)
+    flat_top = make_box("ShoeFlatTop", len_x + 4.0, 16.0, 4.0, center=(cx, y_shoe, z_tens + 4.90 + 2.0))
+    flat_bot = make_box("ShoeFlatBot", len_x + 4.0, 16.0, 4.0, center=(cx, y_shoe, z_tens - 4.90 - 2.0))
+    bool_op(shoe, flat_top, 'DIFFERENCE')
+    bool_op(shoe, flat_bot, 'DIFFERENCE')
+
+    # M3 bolt through-bore + side-entry captive M3 steel hex-nut slot (5.85 mm AF x 2.85 mm wide @ X = +91.2 mm)
+    m3_bore = make_cylinder("ShoeM3Bore", 1.70, len_x + 4.0, center=(cx, y_shoe, z_tens), axis='X', segs=24)
+    nut_pocket = make_box("ShoeCaptiveM3NutSlot", 2.95, 5.88, 12.0, center=(91.20, y_shoe, z_tens + 2.20))
+    bool_op(shoe, m3_bore, 'DIFFERENCE')
+    bool_op(shoe, nut_pocket, 'DIFFERENCE')
+
+    shoe["print_rot"] = "Y:90.0"
+    return shoe
 
 
 def build_part8_upper_arm_32906_spindle(shoulder_axle_z):
@@ -1595,7 +1683,7 @@ def build_part7_shoulder_48T_preload_gear(shoulder_axle_z):
       - Exports pre-rotated flat onto Z=0 via print_rot = 'Y:90.0' (ZERO supports!).
     """
     bore_r = 10.20
-    flange_r = 20.30
+    flange_r = 20.50
     preload_r = 18.10
     z_top = 11.65
 
@@ -1604,12 +1692,12 @@ def build_part7_shoulder_48T_preload_gear(shoulder_axle_z):
         lambda r_tooth: [
             (bore_r,    0.00),
             (flange_r,  0.00),
-            (flange_r,  0.70),
+            (flange_r,  0.75),
             (r_tooth,   1.55),
             (r_tooth,   7.95),
-            (flange_r,  10.32),
-            (flange_r,  10.75),
-            (preload_r, 10.75),
+            (flange_r,  10.42),
+            (flange_r,  10.80),
+            (preload_r, 10.80),
             (preload_r, z_top),
             (bore_r,    z_top),
         ],
@@ -1618,7 +1706,8 @@ def build_part7_shoulder_48T_preload_gear(shoulder_axle_z):
     )
 
     for sy in (-1, 1):
-        kdog = make_box("GearDriveDog", 3.9, 3.5, 3.3, center=(0.0, sy * 12.65, z_top + 1.05))
+        # Extended 3.2 mm deep drive dogs plunging solidly into Part 11's 5.0 mm key slots (X = 73.1..76.3 mm)!
+        kdog = make_box("GearDriveDog", 3.9, 3.5, 4.9, center=(0.0, sy * 12.65, z_top + 1.95))
         bool_op(gear, kdog, 'UNION')
 
     for ang_deg in (45, 135, 225, 315):

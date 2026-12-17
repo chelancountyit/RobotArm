@@ -1250,6 +1250,7 @@ def main():
     p07 = s1.build_part9_tier2_mezzanine_tray()
     p08, y_motor_z, sh_axle_z = s1.build_part5_shoulder_pod_32906()
     p09 = s1.build_part6_shoulder_cap(y_motor_z, sh_axle_z)
+    p09b = s1.build_part6b_shoulder_belt_tensioner_shoe(y_motor_z)
     p10 = s1.build_part7_shoulder_48T_preload_gear(sh_axle_z)
     p11 = s1.build_part8_upper_arm_32906_spindle(sh_axle_z)
 
@@ -1271,7 +1272,7 @@ def main():
         s1.assign_clean_material(o, mat_charcoal)
     for o in (p08, p09, p11, p12, p13, p15, p16a, p16b, p17, p19):
         s1.assign_clean_material(o, mat_white)
-    for o in (p04, p05, p06, p07, p10, p14, p18, p20):
+    for o in (p04, p05, p06, p07, p09b, p10, p14, p18, p20):
         s1.assign_clean_material(o, mat_orange)
 
     clean_23_parts = [
@@ -1284,6 +1285,7 @@ def main():
         (p07, "07_tier2_creality427_mezzanine_tray.stl"),
         (p08, "08_joint2_shoulder_pod_32906X_mgl20.stl"),
         (p09, "09_joint2_shoulder_belt_cover_cap.stl"),
+        (p09b, "09b_joint2_shoulder_belt_tensioner_shoe.stl"),
         (p10, "10_joint2_shoulder_60T_32906X_preload_gear.stl"),
         (p11, "11_joint2_upper_arm_32906X_hollow_hub.stl"),
         (p12, "12_upper_arm_link_j3_32907_housing.stl"),
@@ -1326,7 +1328,7 @@ def main():
     # together right under the Top Cover before dropping cleanly into the open Base Case!
     for o in stage2_hide:
         o.hide_render = True
-    sh_hide_temp = [p08, p09, p10, p11] + [r for r in refs if "REF_Y_" in r.name or "32906X" in r.name]
+    sh_hide_temp = [p08, p09, p09b, p10, p11] + [r for r in refs if "REF_Y_" in r.name or "32906X" in r.name]
     for o in sh_hide_temp:
         o.hide_render = True
     cover_j1_subassy = [p02, p04, p05, p06] + [r for r in refs if "REF_X_" in r.name or "32907" in r.name]
@@ -1346,7 +1348,7 @@ def main():
     print(f"  [OK] Rendered Waist-to-Shoulder Connection Verification Close-Up: {img_waist_sh}")
 
     # Render 0B (EXPLODED WAIST-TO-SHOULDER JOINT MATING VIEW: Part 02 -> Part 04 -> Part 08!):
-    sh_group = [p08, p09, p10, p11] + [r for r in refs if "Y_" in r.name or "32906X" in r.name]
+    sh_group = [p08, p09, p09b, p10, p11] + [r for r in refs if "Y_" in r.name or "32906X" in r.name]
     p04.location.z += 18.0
     for o in sh_group:
         o.location.z += 48.0
@@ -1357,12 +1359,14 @@ def main():
     for o in sh_group:
         o.location.z -= 48.0
 
-    # Render 0C (DEDICATED SHOULDER RIGHT-SIDE BELT & 32906X INSPECTION CLOSE-UP!):
+    # Render 0C (DEDICATED SHOULDER RIGHT-SIDE BELT, DEEP-LOCK 60T & EXTERNAL M3 BELT TENSIONER CLOSE-UP!):
     p09.location.x += 58.0
+    p09b.location.x += 30.0
     img_sh_close = os.path.join(OUT_RENDER_DIR, "cad_shoulder_winsinn20T_32906X_closeup.png")
     render_6axis_studio(img_sh_close, cam_loc=(325.0, -345.0, 335.0), cam_target=(35.0, TURRET_Y, 240.0))
-    print(f"  [OK] Rendered Dedicated Shoulder WINSINN 20T + 32906X Inspection Close-Up: {img_sh_close}")
+    print(f"  [OK] Rendered Dedicated Shoulder WINSINN 20T + Deep-Lock 60T + Belt Tensioner Close-Up: {img_sh_close}")
     p09.location.x -= 58.0
+    p09b.location.x -= 30.0
     for o in stage2_hide:
         o.hide_render = False
 
@@ -1456,7 +1460,7 @@ def main():
     print(f"  [OK] Rendered Dedicated 2-Inch Schedule 40 PVC Slip-Sockets Close-Up: {img_pvc_close}")
 
     # Render D: Dedicated Option B Hybrid Dual-Board Base (Tier 1 Creality 4.2.7 + Tier 2 SKR Mini E3 V3.0) Close-Up!
-    for o in [p02, p04, p05, p06, p08, p09, p10, p11, p12, p13, p14, p15, p16a, p16b, p17, p18, p19, p20, p21] + s2_refs:
+    for o in [p02, p04, p05, p06, p08, p09, p09b, p10, p11, p12, p13, p14, p15, p16a, p16b, p17, p18, p19, p20, p21] + s2_refs:
         o.hide_render = True
     for r in refs:
         if any(k in r.name for k in ("REF_X_", "REF_Y_", "32907", "32906X")):

@@ -236,6 +236,7 @@ export class ArmVisualizer {
     this.mouseControlEnabled = true;
     this.isDragging = false;
     this.renderStyle = 'blender3d'; // 'blender3d' | 'hybrid' | 'skeleton'
+    this.explodeFactor = 0;         // 0 = Assembled | 0.55 = Half Exploded | 1.0 = Full Exploded View
 
     this.gcodePreview = [];
     this.inkTrail = [];
@@ -340,6 +341,17 @@ export class ArmVisualizer {
     this.renderStyle = order[(order.indexOf(this.renderStyle) + 1) % order.length];
     this.render();
     return this.renderStyle;
+  }
+
+  cycleExplodeFactor() {
+    const order = [0, 0.55, 1.0];
+    const curIdx = order.findIndex((v) => Math.abs(v - this.explodeFactor) < 0.05);
+    this.explodeFactor = order[(curIdx + 1) % order.length];
+    if (this.explodeFactor > 0 && this.renderStyle === 'skeleton') {
+      this.renderStyle = 'blender3d';
+    }
+    this.render();
+    return this.explodeFactor;
   }
 
   resize() {
@@ -477,8 +489,9 @@ export class ArmVisualizer {
     this.render();
   }
 
-  computeLinkMatricesGL(cfg, rawJoints, includeJ1 = true) {
+  computeLinkMatricesGL(cfg, rawJoints, includeJ1 = true, explodeOverride = null) {
     const raw = rawJoints || { x: 0, y: 90, z: 0, e: 0, j5: 0, j6: 0 };
+    const e = explodeOverride !== null ? explodeOverride : (this.explodeFactor || 0);
     const b = includeJ1 ? ((raw.x || 0) * DEG2RAD) : 0;
     const a2 = ((raw.y || 0) * DEG2RAD) - Math.PI * 0.5;
     const relZ = cfg.linkageType === 'parallel' ? ((raw.z || 0) - (raw.y || 0)) : (raw.z || 0);
@@ -496,13 +509,17 @@ export class ArmVisualizer {
     const shiftX = (includeJ1 && r7Enabled && cfg.rail7.axis === 'x') ? j7Val : 0;
     const shiftY = (r7Enabled && cfg.rail7.axis === 'y') ? j7Val : 0;
 
+    // Coaxial kinematic joint explosion offsets (mm at 100% Explode):
+    //   J1 rises +54mm out of Base 32907 cover; J2 slides +44mm along Shoulder X spindle (+22mm Z);
+    //   J3 slides -42mm along Elbow X spindle (+34mm Z); J4 rises +48mm along Forearm Roll Z axis;
+    //   J5 slides +42mm along Wrist X spindle (+24mm Z); J6 slides +48mm forward along Tool Y barrel!
     const T0 = m4Translate(shiftX, shiftY, 0);
-    const T1 = m4Mul(T0, m4RotZ(-b));
-    const T2 = m4Mul(T1, m4Mul(m4Translate(0, 0, cfg.baseHeight), m4RotX(a2)));
-    const T3 = m4Mul(T2, m4Mul(m4Translate(0, 0, cfg.L1), m4RotX(a3)));
-    const T4 = m4Mul(T3, m4Mul(m4Translate(arm2X, 0, 56.0), m4RotZ(a4)));
-    const T5 = m4Mul(T4, m4Mul(m4Translate(wristOffX, 0, cfg.L2 - 56.0), m4RotX(a5)));
-    const T6 = m4Mul(T5, m4Mul(m4Translate(0, 0, headNeck), m4RotY(a6)));
+    const T1 = m4Mul(T0, m4Mul(m4Translate(0, 0, 54.0 * e), m4RotZ(-b)));
+    const T2 = m4Mul(T1, m4Mul(m4Translate(44.0 * e, 0, cfg.baseHeight + 22.0 * e), m4RotX(a2)));
+    const T3 = m4Mul(T2, m4Mul(m4Translate(-42.0 * e, 0, cfg.L1 + 34.0 * e), m4RotX(a3)));
+    const T4 = m4Mul(T3, m4Mul(m4Translate(arm2X, 0, 56.0 + 48.0 * e), m4RotZ(a4)));
+    const T5 = m4Mul(T4, m4Mul(m4Translate(wristOffX + 42.0 * e, 0, (cfg.L2 - 56.0) + 24.0 * e), m4RotX(a5)));
+    const T6 = m4Mul(T5, m4Mul(m4Translate(0, 48.0 * e, headNeck), m4RotY(a6)));
 
     return {
       base_static: T0,
@@ -513,6 +530,24 @@ export class ArmVisualizer {
       j5_head_pod: T5,
       j6_tool_flange: T6,
     };
+  }
+
+  getExplodedJointAnchors(cfg, rawJoints, includeJ1 = true) {
+    const mats = this.computeLinkMatricesGL(cfg, rawJoints, includeJ1);
+    const pt = (M, lx = 0, ly = 0, lz = 0) => ({
+      x: M[0] * lx + M[4] * ly + M[8] * lz + M[12],
+      y: M[1] * lx + M[5] * ly + M[9] * lz + M[13],
+      z: M[2] * lx + M[6] * ly + M[10] * lz + M[14],
+    });
+    return [
+      { label: '01-03 Base', p: pt(mats.base_static, 0, 0, 95) },
+      { label: '04-10 J1/J2', p: pt(mats.j1_shoulder, 0, 0, cfg.baseHeight * 0.68) },
+      { label: '11-13 2" PVC Bicep', p: pt(mats.j2_upper_arm, 0, 0, cfg.L1 * 0.48) },
+      { label: '14-15 J3 Elbow', p: pt(mats.j3_forearm_base, 0, 0, 26) },
+      { label: '16A/B 2" PVC Forearm', p: pt(mats.j4_forearm_roll, 32, 0, (cfg.L2 - 56) * 0.48) },
+      { label: '18-20 J5 Head', p: pt(mats.j5_head_pod, 0, 0, (cfg.headNeck ?? 77.8) * 0.55) },
+      { label: '21 J6 + Cam', p: pt(mats.j6_tool_flange, 0, 14, 0) },
+    ];
   }
 
   drawRigGL(gl, linkMats, passMode, opacity = 1.0, skipBaseForGhost = false, collidingLinkSet = null, forceAlertTint = false) {
@@ -625,13 +660,15 @@ export class ArmVisualizer {
     gl.uniformMatrix4fv(this.uLoc.uProj, false, projSide);
     gl.uniform1f(this.uLoc.uViewType, 1.0);
 
-    // Pass 2A: Translucent Ice-Blue X-Ray Upright CAD Home Ghost (J2=90, J3=0, J4=0, J5=0)
-    const homeMats = this.computeLinkMatricesGL(cfg, { x: 0, y: 90, z: 0, e: 0, j5: 0, j6: 0 }, false);
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
-    this.drawRigGL(gl, homeMats, 1, 1.0, true);
-    gl.depthMask(true);
+    // Pass 2A: Translucent Ice-Blue X-Ray Upright CAD Home Ghost (hidden while Exploded View is active for clean inspection)
+    if (this.explodeFactor <= 0.01) {
+      const homeMats = this.computeLinkMatricesGL(cfg, { x: 0, y: 90, z: 0, e: 0, j5: 0, j6: 0 }, false, 0);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      this.drawRigGL(gl, homeMats, 1, 1.0, true);
+      gl.depthMask(true);
+    }
 
     // Pass 2B: Clear depth so Active Smooth PBR Cobot renders crisply in front of the Upright Ghost!
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -728,9 +765,10 @@ export class ArmVisualizer {
     const extraX = (railOn && railAxis === 'x') ? halfT : 0;
     const extraY = (railOn && railAxis === 'y') ? halfT : 0;
 
+    const expPad = (this.explodeFactor || 0) * 145;
     const scale = Math.min(
-      (w * 0.46) / (maxR + extraX + 26),
-      (h * 0.72) / (maxR + extraY + 42)
+      (w * 0.46) / (maxR + extraX + 26 + expPad * 0.7),
+      (h * 0.72) / (maxR + extraY + 42 + expPad * 0.7)
     );
     const cx = x0 + w * 0.5;
     const cy = y0 + h * (railOn && railAxis === 'y' ? 0.73 : 0.78);
@@ -1186,6 +1224,45 @@ export class ArmVisualizer {
       this.wallEaselRect = null;
     }
 
+    // Exploded View Glowing Dashed Assembly Centerlines & Subassembly Callouts (Side Profile)
+    if (useWebGL3D && this.explodeFactor > 0.01 && ik && ik.valid) {
+      const rawJ = ik.rawJoints || ik.joints;
+      const anchors = this.getExplodedJointAnchors(cfg, rawJ, false);
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      anchors.forEach((a, idx) => {
+        const px = toSidePx(a.p.y, a.p.z);
+        if (idx === 0) ctx.moveTo(px.x, px.y);
+        else ctx.lineTo(px.x, px.y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '700 9.5px system-ui, sans-serif';
+      anchors.forEach((a, idx) => {
+        const px = toSidePx(a.p.y, a.p.z);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(px.x, px.y, 3.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        const tagX = idx % 2 === 0 ? px.x + 9 : Math.max(x0 + 6, px.x - 106);
+        const tagY = px.y - 7;
+        const tw = ctx.measureText(a.label).width + 10;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 1;
+        ctx.fillRect(tagX, tagY, tw, 15);
+        ctx.strokeRect(tagX, tagY, tw, 15);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillText(a.label, tagX + 5, tagY + 11);
+      });
+      ctx.restore();
+    }
+
     ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.fillText(
@@ -1213,13 +1290,41 @@ export class ArmVisualizer {
       ctx.fillText(this.statusNote, x0 + 12, y0 + h - 10);
     }
 
+    // Exploded View Glowing Dashed Assembly Centerlines & Part Callout Pills (Top-Down)
+    if (useWebGL3D && this.explodeFactor > 0.01 && ik && ik.valid) {
+      const rawJ = ik.rawJoints || ik.joints;
+      const anchors = this.getExplodedJointAnchors(cfg, rawJ, true);
+      const toTopPx = (mx, my) => ({ x: topLayout.cx + mx * topLayout.scale, y: topLayout.cy - my * topLayout.scale });
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      anchors.forEach((a, idx) => {
+        const px = toTopPx(a.p.x, a.p.y);
+        if (idx === 0) ctx.moveTo(px.x, px.y);
+        else ctx.lineTo(px.x, px.y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      anchors.forEach((a) => {
+        const px = toTopPx(a.p.x, a.p.y);
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(px.x, px.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 
   drawSideProfileUnderlay(ctx, x0, y0, w, h, cfg, gcodeOrigin = { x: 0, y: 248, z: 0 }, drawSurface = 'desk', collision = null) {
     const isWall = drawSurface === 'wall';
-    const maxHoriz = cfg.L1 + cfg.L2 + (cfg.headNeck ?? 77.8) + 40;
-    const maxVert = cfg.baseHeight + cfg.L1 + cfg.L2 + (cfg.headNeck ?? 77.8) + 45;
+    const expPadSide = (this.explodeFactor || 0) * 215;
+    const maxHoriz = cfg.L1 + cfg.L2 + (cfg.headNeck ?? 77.8) + 40 + expPadSide * 0.45;
+    const maxVert = cfg.baseHeight + cfg.L1 + cfg.L2 + (cfg.headNeck ?? 77.8) + 45 + expPadSide;
     const scale = Math.min((w * 0.68) / (maxHoriz + 40), (h * 0.82) / Math.max(420, maxVert));
     const originX = x0 + w * 0.30;
     const deskY = y0 + h * 0.91;
@@ -1455,6 +1560,45 @@ export class ArmVisualizer {
         ctx.lineTo(tip.x, tip.y);
         ctx.stroke();
       }
+    }
+
+    // Exploded View Glowing Dashed Assembly Centerlines & Subassembly Callouts (Side Profile)
+    if (useWebGL3D && this.explodeFactor > 0.01 && ik && ik.valid) {
+      const rawJ = ik.rawJoints || ik.joints;
+      const anchors = this.getExplodedJointAnchors(cfg, rawJ, false);
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      anchors.forEach((a, idx) => {
+        const px = toSidePx(a.p.y, a.p.z);
+        if (idx === 0) ctx.moveTo(px.x, px.y);
+        else ctx.lineTo(px.x, px.y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '700 9.5px system-ui, sans-serif';
+      anchors.forEach((a, idx) => {
+        const px = toSidePx(a.p.y, a.p.z);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(px.x, px.y, 3.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        const tagX = idx % 2 === 0 ? px.x + 9 : Math.max(x0 + 6, px.x - 106);
+        const tagY = px.y - 7;
+        const tw = ctx.measureText(a.label).width + 10;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 1;
+        ctx.fillRect(tagX, tagY, tw, 15);
+        ctx.strokeRect(tagX, tagY, tw, 15);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillText(a.label, tagX + 5, tagY + 11);
+      });
+      ctx.restore();
     }
 
     ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';

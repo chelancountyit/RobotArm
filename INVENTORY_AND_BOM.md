@@ -69,3 +69,16 @@ A single standard metric **`M3 / M4 / M5` Stainless Socket-Head Cap Assortment B
 | **`M4` Flat Washers (`DIN 125`)** | **8×** | `12×` | `8×` `MGL17-G10` & `MGL17-G20` `+` cross tensioning slots |
 | **`M5 × 16–25 mm` Bolts + `M5` Washers** | **4×** | `6×` | `4×` Base Enclosure Corner Desk/Bench Mounting Pads (`Part 01`) |
 | **`1/4"-20 × 1/2"` Camera Tripod Screw** | **1×** | `2×` | `1×` AI USB Webcam Mount on `Part 21` (`AiCameraBracketTab`) |
+
+---
+
+## 4. Motor-Optimized Max `2"` Schedule 40 PVC Bicep (`L1`) & Forearm (`L2`) Length Guide
+
+Because **`J2` Shoulder** (`42-40` + `MGL17-G20` `20:1` planetary + `3:1` GT2 belt = **`60.0 : 1`**, `~12.5 Nm` continuous / `~15.7 Nm` dynamic / `~21.5 Nm` holding) and **`J3` Elbow** (`42-40` + direct `20T → 60T` GT2 belt = **`3.0 : 1`**, `~1.05 Nm` dynamic / `~1.30 Nm` holding @ `950 mA`) have very different reduction ratios, **`J3` Elbow** lifting the `~1.22 kg` forearm/wrist/head assembly (`3× 42-34` motors + flanges + head + camera) is the primary torque bottleneck:
+
+| Drivetrain Configuration | Link | Optimized Max Center-to-Center (`L1` / `L2`) | Exact `2"` Sch-40 PVC Cut (`OD 60.33 mm`) | Joint Gravity / Dynamic Load & Reach Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| **1. Current Owned Motors**<br/>*(`J2 = 60:1`, `J3 = 3:1` Bare Belt)* | **Bicep (`L1`)** | **`280 mm` (`11.0"`)**<br/>*(Hard max: `300 mm` / `11.8"`)* | **`158.0 mm` (`6.22"`)**<br/>*(`L1 - 122.0 mm`)* | `~7.7 Nm` static / `9.6 Nm` dynamic on `J2` (`60:1` handles easily); keeps `\|L1 - L2\| = 70 mm` to avoid an inner base blind spot. |
+| **1. Current Owned Motors**<br/>*(`J2 = 60:1`, `J3 = 3:1` Bare Belt)* | **Forearm (`L2`)** | **`200 – 210 mm` (`7.9" – 8.3"`)**<br/>*(Keep default **`210 mm`**)* | **`50.0 – 60.0 mm` (`1.97" – 2.36"`)**<br/>*(`L2 - 150.0 mm`)* | **Do not exceed `210 mm`** on bare `3:1` `J3` (`~1.33 Nm` @ `40°` working angle; `~2.07 Nm` dead-horizontal). Run `J3` (`B2:XM`) at **`900–950 mA`** (`M906 X920`). Gives **`~568 mm` (`22.4"`)** radial × **`1,370 mm` (`54"`)** wide sweep w/ `J7` rail. |
+| **2. Geared `J3` Upgrade**<br/>*(`+1× MGL17-G5 5:1` or `MGL17-G10 10:1` → `15:1` / `30:1`)* | **Bicep (`L1`)** | **`330 mm` (`13.0"`)**<br/>*(Hard max: `355 mm` / `14.0"`)* | **`208.0 mm` (`8.19"`)**<br/>*(`L1 - 122.0 mm`)* | `J2` reaches `~11.3 Nm` static / `14.1 Nm` dynamic (matched to `MGL17-G20` `60:1` continuous ceiling) with zero inner blind spot (`L1 ≈ L2`). |
+| **2. Geared `J3` Upgrade**<br/>*(`+1× MGL17-G5 5:1` or `MGL17-G10 10:1` → `15:1` / `30:1`)* | **Forearm (`L2`)** | **`330 – 340 mm` (`13.0" – 13.4"`)**<br/>*(Hard max: `355 mm` / `14.0"`)* | **`180.0 – 190.0 mm` (`7.09" – 7.48"`)**<br/>*(`L2 - 150.0 mm`)* | `J3` load = `3.4 Nm` vs `4.8 – 9.2 Nm` geared capacity. Unlocks **`~748 mm` (`29.4"`)** radial × **`1,730 mm` (`68"`)** wide window-painting sweep on `J7` rail without reprinting any `2"` PVC sockets! |
